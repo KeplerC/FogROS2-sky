@@ -1,0 +1,39 @@
+#### Offline, CPU-only demo image for FogROS2-Sky / FogROS2-Config (ICRA 2024).
+####
+#### Layered on the image built from the upstream root `Dockerfile` (Ubuntu 22.04, ROS 2 Humble
+#### desktop, CycloneDDS, latest SkyPilot from PyPI, fog_ws with fogros2 + fogros2_examples).
+#### Nothing in this demo talks to a cloud provider: no `sky launch`, no `sky bench`, no
+#### credentials. See docker/demo/run_demo.sh for the four offline checks.
+####
+#### Build (from the repository root):
+####   docker build -t fogros2-sky:upstream .
+####   docker build -f docker/Dockerfile.demo --build-arg BASE_IMAGE=fogros2-sky:upstream \
+####     -t fogros2-sky:demo .
+####
+#### Run (CPU only, ~1 min; prints "[demo] RESULT: PASS|FAIL", exit code 0|1):
+####   docker run --rm --name fogros2_sky_demo -e ROS_DOMAIN_ID=54 fogros2-sky:demo
+#### Options: -e DEMO_STEPS=20 -e DEMO_SERVICE_DELAY=0.2 -e DEMO_OUT_DIR=/path
+####          -e DEMO_BENCH_CSV=/data/bench.csv (cpus,sec_per_step,usd_per_hour,num_steps,duration_s
+####          measurements to feed the optimizer instead of the synthetic profile)
+####
+#### Only the optimizer:
+####   docker run --rm fogros2-sky:demo python3 /opt/fogros2_sky_demo/demo_optimizer.py
+ARG BASE_IMAGE=osrr/keplerc__fogros2-sky:upstream
+FROM ${BASE_IMAGE}
+
+SHELL ["/bin/bash", "-c"]
+
+### The upstream `pip install -U skypilot` pulls NumPy 2.x, which the Ubuntu SciPy 1.8 used by
+### fogros2/scripts/test_optimization.py does not support ("A NumPy version >=1.17.3 and
+### <1.25.0 is required"). Install a SciPy wheel built for NumPy 2.
+RUN python3 -m pip install --no-cache-dir "scipy==1.15.3"
+
+COPY docker/demo /opt/fogros2_sky_demo
+RUN chmod 755 /opt/fogros2_sky_demo/*.sh /opt/fogros2_sky_demo/*.py && \
+    useradd -m -s /bin/bash demo
+
+ENV FOGROS2_SCRIPTS=/home/root/fog_ws/src/fogros2/scripts \
+    RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+USER demo
+WORKDIR /home/demo
+CMD ["/opt/fogros2_sky_demo/run_demo.sh"]
